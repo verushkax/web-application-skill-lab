@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NammaCommute — Bus &amp; Metro Commute Estimator</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet.js CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- App Styles -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+</head>
+<body>
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="3" width="16" height="14" rx="3"></rect>
+          <path d="M4 11h16"></path>
+          <path d="M8 17l-2 4"></path>
+          <path d="M16 17l2 4"></path>
+          <circle cx="8.5" cy="14" r="1"></circle>
+          <circle cx="15.5" cy="14" r="1"></circle>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">NammaCommute</div>
+        <div class="brand-sub">{{ city }} Bus &amp; Metro Estimator</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Main sections">
+      <button class="nav-tab active" data-tab="planner" role="tab" aria-selected="true">Journey Planner</button>
+      <button class="nav-tab" data-tab="analytics" role="tab" aria-selected="false">Analytics &amp; Peaks</button>
+      <button class="nav-tab" data-tab="ml" role="tab" aria-selected="false">ML Predictor Lab</button>
+      <button class="nav-tab" data-tab="saved" role="tab" aria-selected="false">Saved Trips <span id="savedCountBadge" class="pill-count">0</span></button>
+    </nav>
+
+    <div class="topbar-actions">
+      <div id="apiStatusPill" class="status-pill" title="Shows whether external APIs or calibrated local models are active">
+        <span class="dot"></span>
+        <span>GTFS + ML Active</span>
+      </div>
+      <button id="themeToggle" class="icon-btn" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <svg id="themeIconSun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+        </svg>
+        <svg id="themeIconMoon" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Notification Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Main Workspace -->
+  <main class="main-container">
+
+    <!-- TAB 1: JOURNEY PLANNER -->
+    <section id="tab-planner" class="tab-panel active">
+      <div class="planner-grid">
+        <!-- Left Sidebar: Search + Route Cards -->
+        <aside class="sidebar">
+          <div class="card search-card">
+            <div class="card-header-row">
+              <h2>Plan Your Commute</h2>
+              <button id="locateBtn" class="ghost-btn-sm" title="Detect current location (with permission)">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <circle cx="12" cy="12" r="4"></circle>
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+                </svg>
+                Use GPS
+              </button>
+            </div>
+
+            <div class="od-inputs">
+              <div class="input-group autocomplete-wrap">
+                <label for="originInput">Starting Location</label>
+                <div class="input-with-btn">
+                  <span class="dot-marker origin-dot"></span>
+                  <input id="originInput" type="text" placeholder="Search stop, station, or pick on map..." autocomplete="off" />
+                  <button id="pickOriginBtn" class="pin-btn" title="Click on map to set origin">Pin</button>
+                </div>
+                <ul id="originSuggestions" class="suggestions hidden"></ul>
+              </div>
+
+              <button id="swapBtn" class="swap-btn" title="Swap origin and destination" aria-label="Swap locations">⇅</button>
+
+              <div class="input-group autocomplete-wrap">
+                <label for="destInput">Destination</label>
+                <div class="input-with-btn">
+                  <span class="dot-marker dest-dot"></span>
+                  <input id="destInput" type="text" placeholder="Search destination or pick on map..." autocomplete="off" />
+                  <button id="pickDestBtn" class="pin-btn" title="Click on map to set destination">Pin</button>
+                </div>
+                <ul id="destSuggestions" class="suggestions hidden"></ul>
+              </div>
+            </div>
+
+            <div class="quick-presets">
+              <span class="preset-label">Quick:</span>
+              <button class="chip" data-from="IND" data-to="ELC">Indiranagar → E-City</button>
+              <button class="chip" data-from="MAJ" data-to="WFD">Majestic → Whitefield</button>
+              <button class="chip" data-from="KOR" data-to="HEB">Koramangala → Hebbal</button>
+              <button class="chip" data-from="KIA" data-to="MGR">Airport → MG Rd</button>
+            </div>
+
+            <div class="options-grid">
+              <div class="input-group">
+                <label for="departureTime">Departure</label>
+                <input id="departureTime" type="time" value="09:00" />
+              </div>
+              <div class="input-group">
+                <label for="daySelect">Day</label>
+                <select id="daySelect">
+                  <option value="0">Monday</option>
+                  <option value="1">Tuesday</option>
+                  <option value="2">Wednesday</option>
+                  <option value="3">Thursday</option>
+                  <option value="4">Friday</option>
+                  <option value="5">Saturday</option>
+                  <option value="6">Sunday</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="weatherSelect">Weather</label>
+                <select id="weatherSelect">
+                  <option value="clear">Clear</option>
+                  <option value="cloudy">Cloudy</option>
+                  <option value="rain">Light Rain</option>
+                  <option value="heavy_rain">Heavy Rain</option>
+                  <option value="fog">Morning Fog</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="trafficSelect">Traffic</label>
+                <select id="trafficSelect">
+                  <option value="auto">Auto (Peak Model)</option>
+                  <option value="low">Low</option>
+                  <option value="moderate">Moderate</option>
+                  <option value="heavy">Heavy</option>
+                  <option value="severe">Severe</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <input id="smartCardCheck" type="checkbox" />
+              <span>Apply Namma Metro Smart Card (−5% Metro fare)</span>
+            </label>
+
+            <button id="findRoutesBtn" class="primary-btn">
+              <span>Find Best Routes</span>
+              <span id="searchSpinner" class="spinner hidden"></span>
+            </button>
+
+            <div id="plannerError" class="error-box hidden"></div>
+          </div>
+
+          <!-- Traffic Summary Banner -->
+          <div id="trafficBanner" class="card traffic-banner hidden"></div>
+
+          <!-- Route Options List -->
+          <div class="routes-section">
+            <div class="section-header-row">
+              <h3>Recommended Routes</h3>
+              <span id="routeCountLabel" class="muted-sm">Enter stops to compare</span>
+            </div>
+            <div id="routesList" class="routes-list">
+              <div class="empty-state">
+                <p>Select a starting location and destination, or click <strong>Pin</strong> to choose directly on the map.</p>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Stage: Interactive Map + Details + Comparison -->
+        <div class="map-stage">
+          <div class="map-wrapper card">
+            <div class="map-toolbar">
+              <div class="layer-toggles">
+                <label class="pill-toggle"><input type="checkbox" id="toggleMetroLines" checked /> Metro Lines</label>
+                <label class="pill-toggle"><input type="checkbox" id="toggleBusLines" /> Bus Corridors</label>
+                <label class="pill-toggle"><input type="checkbox" id="toggleStops" checked /> Stops</label>
+                <label class="pill-toggle"><input type="checkbox" id="toggleLiveBuses" checked /> Live Buses <span class="sim-tag">SIM</span></label>
+              </div>
+              <div class="map-right-controls">
+                <select id="basemapSelect" class="mini-select" aria-label="Map style">
+                  <option value="light">Light Map</option>
+                  <option value="osm">OpenStreetMap</option>
+                  <option value="dark">Dark Map</option>
+                </select>
+                <button id="fitRouteBtn" class="ghost-btn-sm">Fit View</button>
+              </div>
+            </div>
+
+            <div id="mapModeHint" class="map-mode-hint hidden">Click anywhere on the map to place marker</div>
+            <div id="map" class="leaflet-map" aria-label="Interactive transit map"></div>
+
+            <div class="map-legend">
+              <span><i class="leg-line" style="background:#7c3aed"></i> Purple Metro</span>
+              <span><i class="leg-line" style="background:#16a34a"></i> Green Metro</span>
+              <span><i class="leg-line" style="background:#d97706"></i> Yellow Metro</span>
+              <span><i class="leg-line" style="background:#0284c7"></i> Bus Corridor</span>
+              <span><i class="leg-line dashed" style="background:#14b8a6"></i> Walk / Transfer</span>
+              <span class="muted-xs"><i class="leg-ring"></i> Transfer Hub</span>
+            </div>
+          </div>
+
+          <!-- Selected Route Detailed Breakdown -->
+          <div id="routeDetailPanel" class="card detail-panel hidden">
+            <div class="detail-header">
+              <div>
+                <div class="detail-title-row">
+                  <h3 id="detailTitle">Route Details</h3>
+                  <div id="detailBadges" class="badges-inline"></div>
+                </div>
+                <div id="detailSubtitle" class="muted-sm"></div>
+              </div>
+              <button id="saveTripBtn" class="secondary-btn-sm">Save Trip</button>
+            </div>
+
+            <div class="kpi-strip">
+              <div class="kpi-mini">
+                <span class="kpi-label">ML Predicted</span>
+                <strong id="kpiPredicted">—</strong>
+                <span id="kpiEta" class="kpi-sub">ETA —</span>
+              </div>
+              <div class="kpi-mini">
+                <span class="kpi-label">Scheduled / Delay</span>
+                <strong id="kpiScheduled">—</strong>
+                <span id="kpiDelay" class="kpi-sub">Delay —</span>
+              </div>
+              <div class="kpi-mini">
+                <span class="kpi-label">Total Fare</span>
+                <strong id="kpiFare">—</strong>
+                <span id="kpiFareSplit" class="kpi-sub">—</span>
+              </div>
+              <div class="kpi-mini">
+                <span class="kpi-label">Distance / Walk</span>
+                <strong id="kpiDistance">—</strong>
+                <span id="kpiWalkWait" class="kpi-sub">—</span>
+              </div>
+              <div class="kpi-mini eco">
+                <span class="kpi-label">CO₂ Saved vs Car</span>
+                <strong id="kpiCo2">—</strong>
+                <span id="kpiCo2Pct" class="kpi-sub">—</span>
+              </div>
+            </div>
+
+            <div class="detail-body-grid">
+              <div class="itinerary-col">
+                <h4>Step-by-Step Itinerary &amp; Transfers</h4>
+                <div id="itineraryTimeline" class="timeline"></div>
+              </div>
+              <div class="ml-compare-col">
+                <h4>Model Prediction &amp; Fare Breakdown</h4>
+                <div class="mini-chart-box">
+                  <canvas id="routeModelChart" height="145"></canvas>
+                </div>
+                <div id="fareBreakdownList" class="fare-list"></div>
+                <div id="dataProvenance" class="provenance-note"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Comparison Table & Chart -->
+          <div id="comparisonPanel" class="card comparison-panel hidden">
+            <div class="card-header-row">
+              <h3>Route Comparison Matrix</h3>
+              <span class="muted-xs">Click any row to inspect &amp; highlight on map</span>
+            </div>
+            <div class="table-wrap">
+              <table class="compare-table" id="compareTable">
+                <thead>
+                  <tr>
+                    <th>Route</th>
+                    <th>Mode</th>
+                    <th data-sort="time">Total Time</th>
+                    <th data-sort="dist">Distance</th>
+                    <th data-sort="fare">Fare</th>
+                    <th data-sort="transfers">Transfers</th>
+                    <th data-sort="walk">Walk</th>
+                    <th data-sort="wait">Wait</th>
+                    <th data-sort="co2">CO₂ Saved</th>
+                    <th data-sort="score">Score</th>
+                  </tr>
+                </thead>
+                <tbody id="compareTableBody"></tbody>
+              </table>
+            </div>
+            <div class="compare-chart-wrap">
+              <canvas id="routeCompareChart" height="120"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ANALYTICS & PEAK HOURS -->
+    <section id="tab-analytics" class="tab-panel">
+      <div class="page-head">
+        <div>
+          <h1>Peak-Hour &amp; Historical Commute Analytics</h1>
+          <p class="muted-sm">Insights from calibrated historical Bengaluru bus &amp; metro trip logs stored in SQLite.</p>
+        </div>
+        <span class="data-badge">Dataset: Historical + Calibrated GTFS</span>
+      </div>
+
+      <div id="analyticsKpis" class="kpi-row-4"></div>
+
+      <div class="charts-grid-2">
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Peak-Hour Duration (Bus vs Metro vs Combined)</h3>
+            <span class="muted-xs">Average minutes by hour</span>
+          </div>
+          <canvas id="peakDurationChart" height="230"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Congestion Profile (Weekday vs Weekend)</h3>
+            <span class="muted-xs">Traffic Index %</span>
+          </div>
+          <canvas id="peakTrafficChart" height="230"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Average Commute &amp; Delay by Day of Week</h3>
+            <span class="muted-xs">Minutes</span>
+          </div>
+          <canvas id="byDayChart" height="220"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Carbon Emissions per 15 km Trip</h3>
+            <span class="muted-xs">Grams CO₂ / passenger</span>
+          </div>
+          <canvas id="emissionsChart" height="220"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Weather Impact on Average Delay</h3>
+            <span class="muted-xs">Minutes over schedule</span>
+          </div>
+          <canvas id="weatherDelayChart" height="210"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Monthly Travel Time Trend</h3>
+            <span class="muted-xs">Duration &amp; Delay</span>
+          </div>
+          <canvas id="monthlyTrendChart" height="210"></canvas>
+        </div>
+      </div>
+
+      <div class="bottom-analytics-grid">
+        <div class="card">
+          <h3>Delay-Prone Corridors</h3>
+          <div class="table-wrap">
+            <table class="compare-table" id="hotCorridorsTable">
+              <thead>
+                <tr>
+                  <th>Corridor</th>
+                  <th>Avg Dist</th>
+                  <th>Avg Time</th>
+                  <th>Avg Delay</th>
+                  <th>Sample Trips</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Recommended Off-Peak Windows</h3>
+          <div id="offPeakCards" class="offpeak-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ML PREDICTOR LAB -->
+    <section id="tab-ml" class="tab-panel">
+      <div class="page-head">
+        <div>
+          <h1>Machine Learning Commute Duration Lab</h1>
+          <p class="muted-sm">Comparing Linear Regression (baseline), Random Forest, and XGBoost on MAE, RMSE, and R².</p>
+        </div>
+        <span id="mlBestBadge" class="data-badge accent">Best Model: —</span>
+      </div>
+
+      <div id="mlModelCards" class="kpi-row-3"></div>
+
+      <div class="ml-lab-grid">
+        <!-- Interactive What-If Predictor -->
+        <div class="card">
+          <h3>Live ML What-If Predictor</h3>
+          <p class="muted-sm mb-12">Adjust trip parameters to predict duration, expected delay, and compare all three models.</p>
+          <form id="mlPredictForm" class="ml-form">
+            <div class="options-grid">
+              <div class="input-group">
+                <label for="mlOrigin">Origin Hub</label>
+                <select id="mlOrigin"></select>
+              </div>
+              <div class="input-group">
+                <label for="mlDest">Destination Hub</label>
+                <select id="mlDest"></select>
+              </div>
+              <div class="input-group">
+                <label for="mlDistance">Distance (km)</label>
+                <input id="mlDistance" type="number" min="1" max="60" step="0.5" value="15" />
+              </div>
+              <div class="input-group">
+                <label for="mlHour">Departure Hour (0–23)</label>
+                <input id="mlHour" type="number" min="0" max="23" value="18" />
+              </div>
+              <div class="input-group">
+                <label for="mlDay">Day of Week</label>
+                <select id="mlDay">
+                  <option value="0">Monday</option>
+                  <option value="1">Tuesday</option>
+                  <option value="2">Wednesday</option>
+                  <option value="3">Thursday</option>
+                  <option value="4" selected>Friday</option>
+                  <option value="5">Saturday</option>
+                  <option value="6">Sunday</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="mlMode">Mode Type</label>
+                <select id="mlMode">
+                  <option value="bus_only">Bus Only</option>
+                  <option value="metro_only">Metro Only</option>
+                  <option value="combined" selected>Bus + Metro Combined</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="mlTransfers">Transfers</label>
+                <input id="mlTransfers" type="number" min="0" max="4" value="1" />
+              </div>
+              <div class="input-group">
+                <label for="mlWeather">Weather</label>
+                <select id="mlWeather">
+                  <option value="clear">Clear</option>
+                  <option value="cloudy">Cloudy</option>
+                  <option value="rain">Light Rain</option>
+                  <option value="heavy_rain">Heavy Rain</option>
+                  <option value="fog">Fog</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" class="primary-btn">Run Prediction</button>
+          </form>
+
+          <div id="mlPredictOutput" class="ml-output hidden"></div>
+        </div>
+
+        <!-- Benchmark Chart -->
+        <div class="card chart-card">
+          <h3>Model Error Benchmark (MAE &amp; RMSE)</h3>
+          <canvas id="mlBenchmarkChart" height="260"></canvas>
+        </div>
+      </div>
+
+      <div class="charts-grid-2">
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Actual vs Predicted Duration (Test Set)</h3>
+            <span class="muted-xs">Closer to diagonal = better fit</span>
+          </div>
+          <canvas id="mlScatterChart" height="250"></canvas>
+        </div>
+        <div class="card chart-card">
+          <div class="card-header-row">
+            <h3>Top Feature Importances</h3>
+            <span class="muted-xs">Relative contribution (%)</span>
+          </div>
+          <canvas id="mlImportanceChart" height="250"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SAVED TRIPS -->
+    <section id="tab-saved" class="tab-panel">
+      <div class="page-head">
+        <div>
+          <h1>Saved Commutes</h1>
+          <p class="muted-sm">Persisted locally in SQLite so you can quickly reload your daily bus &amp; metro journeys.</p>
+        </div>
+      </div>
+      <div id="savedTripsContainer" class="saved-grid"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>NammaCommute • OpenStreetMap + Leaflet.js + Chart.js + Flask + Scikit-learn + XGBoost + SQLite</span>
+    <span>Estimated schedules &amp; simulated GTFS-RT telemetry are clearly labeled; configure live API keys via <code>.env</code>.</span>
+  </footer>
+
+  <!-- Leaflet.js -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+  <!-- App Config -->
+  <script>
+    window.APP_CONFIG = {
+      city: {{ city|tojson }},
+      defaultLat: {{ default_lat|tojson }},
+      defaultLng: {{ default_lng|tojson }}
+    };
+  </script>
+
+  <!-- App Scripts -->
+  <script src="{{ url_for('static', filename='js/map.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Database & runtime data
+database/*.db
+database/*.db-journal
+database/*.sqlite
+database/*.sqlite3
+*.log
+logs/
+
+# ML temporary/large artifacts (keep metrics.json tracked if desired)
+ml/artifacts/*.joblib
+
+# Node / frontend build outputs (safety)
+node_modules/
+dist/
+build/
+
+# IDE & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+.pytest_cache/
+.coverage
+htmlcov/
